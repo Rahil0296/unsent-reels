@@ -69,8 +69,12 @@ export type GeminiVerdict = z.infer<typeof geminiVerdictSchema>;
 /** Failure modes recorded for auditability (never shown to submitters). */
 export type ModerationError = 'timeout' | 'api_error' | 'invalid_response';
 
-/** Stored verbatim in posts.moderation (jsonb) for auditability. */
-export interface ModerationRecord {
+/**
+ * Stored verbatim in posts.moderation (jsonb) for auditability.
+ * A type alias (not interface) so TypeScript grants it an implicit index
+ * signature, making it assignable to the database's Json column type.
+ */
+export type ModerationRecord = {
   verdict: 'approve' | 'flag';
   categories: string[];
   confidence: number;
@@ -78,7 +82,7 @@ export interface ModerationRecord {
   reviewed_by_human: boolean;
   /** Present only when the classifier could not produce a usable verdict. */
   error?: ModerationError;
-}
+};
 
 export interface ModerationOutcome {
   /** Drives posts.status: publish now, or send to the human queue. */

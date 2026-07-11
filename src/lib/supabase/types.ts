@@ -21,7 +21,11 @@ export type Platform = 'instagram' | 'tiktok' | 'youtube';
 /** JSON as Postgres jsonb can represent it. */
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
-interface PostRow {
+// NOTE: type aliases (not interfaces) throughout this file. supabase-js
+// constrains its Database generic with Record<...> shapes, and only type
+// aliases receive the implicit index signature that satisfies them —
+// interfaces here silently collapse every query type to `never`.
+type PostRow = {
   id: string;
   created_at: string;
   reel_url: string;
@@ -31,10 +35,10 @@ interface PostRow {
   moderation: Json | null;
   preview: Json | null;
   submitted_ip_hash: string | null;
-}
+};
 
 /** Fields the database fills in itself are optional on insert. */
-interface PostInsert {
+type PostInsert = {
   id?: string;
   created_at?: string;
   reel_url: string;
@@ -44,13 +48,14 @@ interface PostInsert {
   moderation?: Json | null;
   preview?: Json | null;
   submitted_ip_hash?: string | null;
-}
+};
 
 /**
  * Shape supabase-js expects for its `createClient<Database>()` generic.
- * The empty collections are required by the generic even though unused.
+ * The empty collections use the codegen idiom `{ [_ in never]: never }`,
+ * which is what the official type generator emits.
  */
-export interface Database {
+export type Database = {
   public: {
     Tables: {
       posts: {
@@ -60,9 +65,9 @@ export interface Database {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
-    Functions: Record<string, never>;
-    Enums: Record<string, never>;
-    CompositeTypes: Record<string, never>;
+    Views: { [_ in never]: never };
+    Functions: { [_ in never]: never };
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
   };
-}
+};

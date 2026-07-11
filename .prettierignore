@@ -1,0 +1,11 @@
+# The spec — leave its formatting exactly as authored
+CLAUDE.md
+
+# Build output and dependencies — never format these
+node_modules
+.next
+out
+build
+coverage
+package-lock.json
+next-env.d.ts

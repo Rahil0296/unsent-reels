@@ -15,8 +15,13 @@
 /** Moderation state machine. 'flagged' means "needs human review". */
 export type PostStatus = 'pending' | 'approved' | 'rejected' | 'flagged';
 
-/** Derived server-side from the URL hostname — never client-supplied. */
-export type Platform = 'instagram' | 'tiktok' | 'youtube';
+/**
+ * Derived server-side from the URL hostname — never client-supplied.
+ * Instagram-only by owner decision (see DECISIONS.md); migration 0003 narrows
+ * the database CHECK constraint to match. Kept as a union type so a future
+ * platform is a one-line change here plus a migration.
+ */
+export type Platform = 'instagram';
 
 /** JSON as Postgres jsonb can represent it. */
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];

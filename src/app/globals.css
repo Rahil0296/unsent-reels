@@ -24,10 +24,8 @@
   /* Errors: soft red tuned for dark backgrounds (≈7:1 on night). */
   --color-danger: #f28b82;
 
-  /* One accent per platform, used subtly on card borders (feed). */
+  /* Platform accent (Instagram), used subtly on card borders (feed). */
   --color-instagram: #c13584;
-  --color-tiktok: #25f4ee;
-  --color-youtube: #ff4d4d;
 }
 
 /*

@@ -1,15 +1,15 @@
 /**
  * url-allowlist.ts — reel URL validation + normalization.
  *
- * What: Decides whether a submitted link is an acceptable short-form video
- * URL (Instagram Reel, TikTok video, YouTube Short), derives the platform,
- * and returns a normalized URL safe to store and render.
+ * What: Decides whether a submitted link is an Instagram Reel, and returns a
+ * normalized URL safe to store and render. The platform scope is
+ * deliberately Instagram-only (owner decision — see DECISIONS.md); the
+ * database CHECK constraint (migration 0003) enforces the same.
  *
  * Why: The submitted URL is the most attacker-controlled field in the app.
- * Everything downstream (database, feed links, preview fetching) trusts the
- * output of this module, so it is strict by design: exact hostname matching
- * against an allowlist, anchored per-platform path patterns, and full
- * query/fragment stripping.
+ * Everything downstream (database, feed links) trusts the output of this
+ * module, so it is strict by design: exact hostname matching against an
+ * allowlist, an anchored path pattern, and full query/fragment stripping.
  *
  * Security notes:
  * - Hostnames are compared EXACTLY (no endsWith), which defeats lookalike
@@ -33,25 +33,9 @@ interface HostRule {
   pathPattern: RegExp;
 }
 
-// Instagram Reels: /reel/{id} where ids are base64url-ish. Trailing slash optional.
+// Instagram Reels: /reel/{id} where ids are base64url-ish. Trailing slash
+// optional. Anchored: post (/p/), story, and profile paths do NOT match.
 const INSTAGRAM_PATH = /^\/reel\/[A-Za-z0-9_-]+\/?$/;
-
-// TikTok full links: /@{username}/video/{numeric id} (usernames allow letters,
-// digits, underscore, period). Also /t/{code} share links. Photo posts
-// (/@user/photo/...) are deliberately NOT matched — this site is for videos.
-const TIKTOK_PATH = /^(?:\/@[A-Za-z0-9._]+\/video\/\d+|\/t\/[A-Za-z0-9]+)\/?$/;
-
-// TikTok mobile share links: a single opaque alphanumeric code.
-const TIKTOK_SHORT_PATH = /^\/[A-Za-z0-9]+\/?$/;
-
-// YouTube Shorts: /shorts/{video id}. IDs are 11 chars today; the range
-// tolerates format drift without accepting arbitrary paths.
-const YOUTUBE_PATH = /^\/shorts\/[A-Za-z0-9_-]{6,20}\/?$/;
-
-// youtu.be share links carry the bare video id as the whole path. The URL
-// alone can't prove the video is a Short — accepted as the closest signal
-// available (moderation and human review still gate publication).
-const YOUTUBE_SHORT_PATH = /^\/[A-Za-z0-9_-]{6,20}\/?$/;
 
 /**
  * The complete set of hostnames this app will ever store or link to.
@@ -60,12 +44,6 @@ const YOUTUBE_SHORT_PATH = /^\/[A-Za-z0-9_-]{6,20}\/?$/;
 const HOST_RULES: ReadonlyMap<string, HostRule> = new Map<string, HostRule>([
   ['www.instagram.com', { platform: 'instagram', pathPattern: INSTAGRAM_PATH }],
   ['instagram.com', { platform: 'instagram', pathPattern: INSTAGRAM_PATH }],
-  ['www.tiktok.com', { platform: 'tiktok', pathPattern: TIKTOK_PATH }],
-  ['tiktok.com', { platform: 'tiktok', pathPattern: TIKTOK_PATH }],
-  ['vm.tiktok.com', { platform: 'tiktok', pathPattern: TIKTOK_SHORT_PATH }],
-  ['www.youtube.com', { platform: 'youtube', pathPattern: YOUTUBE_PATH }],
-  ['youtube.com', { platform: 'youtube', pathPattern: YOUTUBE_PATH }],
-  ['youtu.be', { platform: 'youtube', pathPattern: YOUTUBE_SHORT_PATH }],
 ]);
 
 /** Machine-readable failure reasons (safe to map to user-facing hints). */

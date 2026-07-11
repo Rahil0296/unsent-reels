@@ -31,9 +31,8 @@ const URL_HINTS: Record<ReelUrlError, string> = {
   not_https: 'Links must start with https://',
   has_credentials: 'That link has extra characters we can’t accept — use the app’s Share button.',
   has_port: 'That link has extra characters we can’t accept — use the app’s Share button.',
-  host_not_allowed: 'Only Instagram Reels, TikTok videos, and YouTube Shorts are accepted.',
-  path_not_allowed:
-    'Right platform, wrong kind of link — share a single video (Share → Copy Link).',
+  host_not_allowed: 'Only Instagram Reels links are accepted.',
+  path_not_allowed: 'That’s Instagram, but not a Reel — open the Reel and use Share → Copy link.',
 };
 
 type Phase = 'idle' | 'submitting' | 'approved' | 'pending';
@@ -157,7 +156,7 @@ export function SubmitForm() {
             setReelUrl(e.target.value);
             setUrlError(null);
           }}
-          placeholder="https://…  (Instagram Reel, TikTok, or YouTube Short)"
+          placeholder="https://www.instagram.com/reel/…"
           aria-invalid={urlError !== null}
           aria-describedby={urlError !== null ? urlErrorId : undefined}
           className="mt-2 w-full border-b border-edge bg-transparent py-2 font-mono text-sm placeholder:text-ink-dim/50 focus:border-ember focus:outline-none"

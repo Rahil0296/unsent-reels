@@ -35,6 +35,7 @@ type PostRow = {
   created_at: string;
   reel_url: string;
   platform: Platform;
+  recipient_name: string;
   message: string;
   status: PostStatus;
   moderation: Json | null;
@@ -48,6 +49,7 @@ type PostInsert = {
   created_at?: string;
   reel_url: string;
   platform: Platform;
+  recipient_name: string;
   message: string;
   status?: PostStatus;
   moderation?: Json | null;

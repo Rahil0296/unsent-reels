@@ -41,9 +41,22 @@ function stripControlChars(text: string): string {
     .trim();
 }
 
+/**
+ * Names are single-line: strip ALL control characters (newlines become
+ * spaces) and collapse runs of whitespace.
+ */
+function stripAllControlChars(text: string): string {
+  return stripControlChars(text).replace(/\n/g, ' ').replace(/ {2,}/g, ' ').trim();
+}
+
 /** Strict: unknown keys are rejected, not ignored (CLAUDE.md §5.1). */
 const submitBodySchema = z.strictObject({
   reelUrl: z.string().min(1).max(2048),
+  recipientName: z
+    .string()
+    .max(200) // raw guard before cleaning; real limit enforced after
+    .transform(stripAllControlChars)
+    .pipe(z.string().min(1).max(20)),
   message: z
     .string()
     .max(2_000) // raw guard before cleaning; real limit enforced after
@@ -88,12 +101,18 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // ── 4. LLM moderation (never throws; failures come back as 'flagged') ────
-  const moderation = await moderateMessage(body.data.message);
+  // The recipient name travels with the message so the classifier sees the
+  // submission exactly as the feed would show it.
+  const moderation = await moderateMessage({
+    recipientName: body.data.recipientName,
+    message: body.data.message,
+  });
 
   // ── 5. Insert with the service-role client ───────────────────────────────
   const { error: insertError } = await supabaseAdmin.from('posts').insert({
     reel_url: url.normalizedUrl,
     platform: url.platform,
+    recipient_name: body.data.recipientName,
     message: body.data.message,
     status: moderation.status,
     moderation: moderation.record,

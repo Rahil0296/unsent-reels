@@ -22,6 +22,7 @@ import { useId, useState } from 'react';
 import { validateReelUrl, type ReelUrlError } from '@/lib/url-allowlist';
 
 const MESSAGE_LIMIT = 500;
+const NAME_LIMIT = 20;
 
 /** Friendly hints per allowlist reason code (about the user's own input). */
 const URL_HINTS: Record<ReelUrlError, string> = {
@@ -40,17 +41,21 @@ type Phase = 'idle' | 'submitting' | 'approved' | 'pending';
 export function SubmitForm() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [reelUrl, setReelUrl] = useState('');
+  const [recipientName, setRecipientName] = useState('');
   const [message, setMessage] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const urlErrorId = useId();
+  const nameCounterId = useId();
   const counterId = useId();
 
   const remaining = MESSAGE_LIMIT - message.length;
+  const nameRemaining = NAME_LIMIT - recipientName.length;
 
   function resetForm() {
     setPhase('idle');
     setReelUrl('');
+    setRecipientName('');
     setMessage('');
     setUrlError(null);
     setFormError(null);
@@ -67,6 +72,10 @@ export function SubmitForm() {
       setUrlError(URL_HINTS[url.reason]);
       return;
     }
+    if (recipientName.trim().length === 0) {
+      setFormError('Say who it was for — a first name is enough.');
+      return;
+    }
     if (message.trim().length === 0) {
       setFormError('Write the message first — that’s the whole point.');
       return;
@@ -77,7 +86,7 @@ export function SubmitForm() {
       const res = await fetch('/api/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reelUrl, message }),
+        body: JSON.stringify({ reelUrl, recipientName, message }),
       });
       const data = (await res.json().catch(() => null)) as {
         status?: string;
@@ -166,6 +175,33 @@ export function SubmitForm() {
             {urlError}
           </p>
         )}
+      </div>
+
+      <div>
+        <div className="flex items-baseline justify-between">
+          <label htmlFor="recipient-name" className="block text-sm text-ink-dim">
+            Who it was for
+          </label>
+          <span
+            id={nameCounterId}
+            aria-live="polite"
+            className={`font-mono text-xs ${nameRemaining <= 5 ? 'text-ember' : 'text-ink-dim'}`}
+          >
+            {recipientName.length} / {NAME_LIMIT}
+          </span>
+        </div>
+        <input
+          id="recipient-name"
+          name="recipientName"
+          type="text"
+          required
+          maxLength={NAME_LIMIT}
+          value={recipientName}
+          onChange={(e) => setRecipientName(e.target.value)}
+          placeholder="To…"
+          aria-describedby={nameCounterId}
+          className="mt-2 w-full border-b border-edge bg-transparent py-2 font-serif text-xl placeholder:text-ink-dim/50 focus:border-ember focus:outline-none"
+        />
       </div>
 
       <div>

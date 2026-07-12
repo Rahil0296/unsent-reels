@@ -41,6 +41,19 @@ const submitLimiter = new Ratelimit({
 });
 
 /**
+ * Admin login attempts: 5 per rolling 15 minutes per IP hash (CLAUDE.md §7).
+ * Brute-force guard; fail-open here is acceptable because ADMIN_PASSWORD is
+ * a 32+ char random secret — the limiter throttles noise, the password's
+ * entropy is the real defense.
+ */
+const loginLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(5, '15 m'),
+  prefix: 'rl:login',
+  timeout: 2_000,
+});
+
+/**
  * Best-effort client IP. On Vercel, `x-forwarded-for` is set by the platform
  * and its leftmost entry is the real client — it cannot be spoofed there
  * because the proxy overwrites inbound values. In local dev the header may be
@@ -71,12 +84,12 @@ export interface RateLimitDecision {
 }
 
 /**
- * Check the submission limiter for an IP hash. Never throws: an Upstash
- * failure logs and fails open (the request proceeds).
+ * Shared check: never throws — an Upstash failure logs and fails open
+ * (the request proceeds; see module notes on the tradeoff).
  */
-export async function checkSubmitRateLimit(ipHash: string): Promise<RateLimitDecision> {
+async function checkLimit(limiter: Ratelimit, key: string): Promise<RateLimitDecision> {
   try {
-    const result = await submitLimiter.limit(ipHash);
+    const result = await limiter.limit(key);
     if (result.success) {
       return { allowed: true };
     }
@@ -85,11 +98,20 @@ export async function checkSubmitRateLimit(ipHash: string): Promise<RateLimitDec
       retryAfterSeconds: Math.max(1, Math.ceil((result.reset - Date.now()) / 1000)),
     };
   } catch (error: unknown) {
-    // FAIL OPEN (documented tradeoff): log the outage, let the request pass.
     console.error(
       '[ratelimit] Upstash unreachable — failing open:',
       error instanceof Error ? error.message : 'unknown error',
     );
     return { allowed: true };
   }
+}
+
+/** Submission limiter (5/hour). Key: salted IP hash. */
+export function checkSubmitRateLimit(ipHash: string): Promise<RateLimitDecision> {
+  return checkLimit(submitLimiter, ipHash);
+}
+
+/** Admin login limiter (5/15min). Key: salted IP hash. */
+export function checkLoginRateLimit(ipHash: string): Promise<RateLimitDecision> {
+  return checkLimit(loginLimiter, ipHash);
 }

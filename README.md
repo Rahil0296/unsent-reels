@@ -104,9 +104,9 @@ This project uses Supabase's current API key format (`sb_publishable_…` /
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor** and run each file in `supabase/migrations/` **in numeric
-   order** (`0001` → `0005`). They create the `posts` table, enable Row Level
-   Security, and apply least-privilege grants; each file documents what it does and
-   why.
+   order** (`0001` → `0006`). They create the `posts` table, enable Row Level
+   Security, apply least-privilege grants, and add the trigram index behind
+   name search; each file documents what it does and why.
 3. Copy the project URL, publishable key, and secret key from **Project Settings →
    API Keys** into `.env.local`.
 

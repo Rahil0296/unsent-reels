@@ -3,8 +3,9 @@
  *
  * Masonry via CSS columns (mobile-first: 1 → 2 → 3): cards flow into
  * balanced columns with zero JavaScript, exactly what the design spec asks
- * for. Pagination is a plain link to the next keyset cursor — crawlable,
- * shareable, no client state.
+ * for. Pagination is a plain link — crawlable, shareable, no client state.
+ * The caller builds the hrefs because the same grid serves two URL shapes:
+ * /wall/[cursor] for the plain wall, /?q=…&before=… for search results.
  */
 import Link from 'next/link';
 import type { FeedPage } from '@/lib/feed';
@@ -12,12 +13,33 @@ import { PostCard } from '@/components/post-card';
 
 interface FeedGridProps {
   page: FeedPage;
-  /** True on /wall/[cursor] pages so readers can jump back to the top. */
-  showBackToStart?: boolean;
+  /** Link to the next (older) page of results, or null when at the end. */
+  nextHref: string | null;
+  /** Optional link back to the start (top of wall / first search page). */
+  back?: { href: string; label: string };
+  /** The active search term, when the grid is showing search results. */
+  searchQuery?: string;
 }
 
-export function FeedGrid({ page, showBackToStart = false }: FeedGridProps) {
+export function FeedGrid({ page, nextHref, back, searchQuery }: FeedGridProps) {
   if (page.posts.length === 0) {
+    if (searchQuery !== undefined) {
+      return (
+        <div className="border border-dashed border-edge px-8 py-16 text-center">
+          <p className="font-serif text-2xl">No posts for “{searchQuery}”.</p>
+          <p className="mt-3 text-ink-dim">
+            Nothing on the wall is addressed to that name —{' '}
+            <Link href="/" className="underline underline-offset-4 hover:text-ember">
+              see everything
+            </Link>{' '}
+            or{' '}
+            <Link href="/submit" className="underline underline-offset-4 hover:text-ember">
+              be the first to write it
+            </Link>
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="border border-dashed border-edge px-8 py-16 text-center">
         <p className="font-serif text-2xl">The wall is bare.</p>
@@ -39,18 +61,15 @@ export function FeedGrid({ page, showBackToStart = false }: FeedGridProps) {
         ))}
       </div>
       <nav className="mt-12 flex items-center justify-between text-sm" aria-label="pagination">
-        {showBackToStart ? (
-          <Link href="/" className="text-ink-dim transition-colors hover:text-ember">
-            ← newest
+        {back !== undefined ? (
+          <Link href={back.href} className="text-ink-dim transition-colors hover:text-ember">
+            {back.label}
           </Link>
         ) : (
           <span />
         )}
-        {page.nextCursor !== null ? (
-          <Link
-            href={`/wall/${page.nextCursor}`}
-            className="text-ink transition-colors hover:text-ember"
-          >
+        {nextHref !== null ? (
+          <Link href={nextHref} className="text-ink transition-colors hover:text-ember">
             older →
           </Link>
         ) : (

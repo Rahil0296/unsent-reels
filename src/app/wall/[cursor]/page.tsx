@@ -25,11 +25,15 @@ export default async function WallPage({ params }: { params: Promise<{ cursor: s
   const cursor = decodeCursor(raw);
   if (cursor === null) notFound();
 
-  const page = await getFeedPage(cursor);
+  const page = await getFeedPage({ cursor });
 
   return (
     <div className="mx-auto max-w-6xl px-6 pt-6 pb-24">
-      <FeedGrid page={page} showBackToStart />
+      <FeedGrid
+        page={page}
+        nextHref={page.nextCursor === null ? null : `/wall/${page.nextCursor}`}
+        back={{ href: '/', label: '← newest' }}
+      />
     </div>
   );
 }

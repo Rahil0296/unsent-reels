@@ -17,9 +17,15 @@
  * - Cursor values are passed into PostgREST quoted, and the composite
  *   (created_at, id) ordering makes pagination a total order — no skipped or
  *   duplicated posts when two rows share a timestamp.
+ * - The recipient search term is also user input (?q=); callers pass it
+ *   through sanitizeSearchQuery first, and this module escapes LIKE
+ *   wildcards before embedding it in the ilike pattern (see search-query.ts
+ *   for why both steps exist). RLS still gates every read: search can only
+ *   ever match approved rows.
  */
 import 'server-only';
 import { z } from 'zod';
+import { escapeLikePattern } from '@/lib/search-query';
 import { supabasePublic } from '@/lib/supabase/public';
 import type { Database } from '@/lib/supabase/types';
 
@@ -44,7 +50,7 @@ const cursorSchema = z.object({
   id: z.uuid(),
 });
 
-interface Cursor {
+export interface Cursor {
   createdAt: string;
   id: string;
 }
@@ -72,11 +78,20 @@ export function decodeCursor(raw: string): Cursor | null {
   return parsed.success ? parsed.data : null;
 }
 
+export interface FeedQuery {
+  /** Keyset cursor — fetch posts strictly older than this position. */
+  cursor?: Cursor;
+  /** Sanitized recipient-name search term (from sanitizeSearchQuery). */
+  recipient?: string;
+}
+
 /**
- * Fetch one page of the wall. Pass no cursor for the newest page.
+ * Fetch one page of the wall, newest first. Pass no options for the newest
+ * page; `recipient` narrows to posts whose recipient_name contains the term
+ * (case-insensitive; served by the trigram index from migration 0006).
  * Fetches PAGE_SIZE + 1 rows: the extra row only signals "there is more".
  */
-export async function getFeedPage(cursor?: Cursor): Promise<FeedPage> {
+export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promise<FeedPage> {
   let query = supabasePublic
     .from('posts')
     .select('id, created_at, reel_url, platform, recipient_name, message')
@@ -86,6 +101,12 @@ export async function getFeedPage(cursor?: Cursor): Promise<FeedPage> {
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(PAGE_SIZE + 1);
+
+  if (recipient !== undefined && recipient !== '') {
+    // Wildcards in the term are escaped so it matches literally; the %
+    // anchors here are the only wildcards that reach Postgres.
+    query = query.ilike('recipient_name', `%${escapeLikePattern(recipient)}%`);
+  }
 
   if (cursor !== undefined) {
     // Keyset condition matching the (created_at desc, id desc) sort:

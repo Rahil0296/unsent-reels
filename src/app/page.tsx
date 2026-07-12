@@ -1,18 +1,49 @@
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { FeedGrid } from '@/components/feed-grid';
-import { getFeedPage } from '@/lib/feed';
+import { SearchInput } from '@/components/search-input';
+import { type Cursor, decodeCursor, getFeedPage } from '@/lib/feed';
+import { sanitizeSearchQuery } from '@/lib/search-query';
 
 /**
- * / — the wall. Server Component, ISR-cached: the page regenerates at most
- * every 60 seconds, so the feed is fast (served static) but never more than
- * a minute stale. Older pages live at /wall/[cursor] so this route stays
- * fully static — reading a cursor from the URL here would force every
- * request to render dynamically.
+ * / — the wall. Server Component.
+ *
+ * Rendering note: this page reads ?q= (recipient-name search), and reading
+ * searchParams makes the route render per request — the fully static ISR
+ * home from checkpoint 7 is superseded (tradeoff logged in DECISIONS.md).
+ * The un-searched wall still paginates through /wall/[cursor], so older
+ * pages keep their 60s ISR cache; search results paginate here via
+ * ?q=…&before=… because they are inherently per-query.
  */
-export const revalidate = 60;
 
-export default async function HomePage() {
-  const page = await getFeedPage();
+type HomeSearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function HomePage({ searchParams }: { searchParams: HomeSearchParams }) {
+  const params = await searchParams;
+
+  // ?q= is untrusted URL input: sanitized (control chars, whitespace, cap)
+  // before it reaches the query or the page copy. '' means "no search".
+  const query = sanitizeSearchQuery(params.q);
+
+  // ?before= pages through search results only. Like /wall/[cursor], an
+  // undecodable cursor is a 404, not an error.
+  let cursor: Cursor | undefined;
+  if (query !== '' && typeof params.before === 'string') {
+    const decoded = decodeCursor(params.before);
+    if (decoded === null) notFound();
+    cursor = decoded;
+  }
+
+  const page = await getFeedPage(query === '' ? {} : { cursor, recipient: query });
+
+  // Plain-wall pages hand off to the ISR-cached /wall/[cursor] routes;
+  // search pages stay on / so the q param travels with the cursor.
+  const nextHref =
+    page.nextCursor === null
+      ? null
+      : query === ''
+        ? `/wall/${page.nextCursor}`
+        : `/?q=${encodeURIComponent(query)}&before=${page.nextCursor}`;
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24">
@@ -28,7 +59,24 @@ export default async function HomePage() {
           .
         </p>
       </section>
-      <FeedGrid page={page} />
+      <div className="mb-10">
+        <SearchInput initialQuery={query} />
+        {query !== '' && (
+          <p className="mt-4 text-sm text-ink-dim" aria-live="polite">
+            searching for <span className="font-serif text-ink italic">“{query}”</span>
+          </p>
+        )}
+      </div>
+      <FeedGrid
+        page={page}
+        nextHref={nextHref}
+        back={
+          cursor !== undefined
+            ? { href: `/?q=${encodeURIComponent(query)}`, label: '← newest' }
+            : undefined
+        }
+        searchQuery={query === '' ? undefined : query}
+      />
     </div>
   );
 }

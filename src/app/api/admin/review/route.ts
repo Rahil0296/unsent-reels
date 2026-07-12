@@ -10,8 +10,10 @@
  * duplicate request can't re-review an already-decided post (409 instead).
  * Approving/rejecting stamps moderation.reviewed_by_human = true (§7).
  */
+import { after } from 'next/server';
 import { z } from 'zod';
 import { isAdminRequest } from '@/lib/admin-auth';
+import { embedPost } from '@/lib/embed-post';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import type { Json } from '@/lib/supabase/types';
 
@@ -80,6 +82,12 @@ export async function POST(request: Request): Promise<Response> {
   if (updated === null || updated.length === 0) {
     // Someone (or a second click) reviewed it between our read and write.
     return Response.json({ error: 'not_reviewable' }, { status: 409 });
+  }
+
+  // Human-approved posts get their search embedding after the response —
+  // best-effort, same contract as the auto-approval path in /api/submit.
+  if (newStatus === 'approved') {
+    after(() => embedPost(id));
   }
 
   return Response.json({ ok: true, status: newStatus });

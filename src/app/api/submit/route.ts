@@ -23,7 +23,9 @@
  * - Raw IPs are neither stored nor logged (salted hash only), and message
  *   content is never logged.
  */
+import { after } from 'next/server';
 import { z } from 'zod';
+import { embedPost } from '@/lib/embed-post';
 import { moderateMessage } from '@/lib/moderation';
 import { checkSubmitRateLimit, getClientIp, hashIp } from '@/lib/ratelimit';
 import { supabaseAdmin } from '@/lib/supabase/server';
@@ -109,21 +111,33 @@ export async function POST(request: Request): Promise<Response> {
   });
 
   // ── 5. Insert with the service-role client ───────────────────────────────
-  const { error: insertError } = await supabaseAdmin.from('posts').insert({
-    reel_url: url.normalizedUrl,
-    platform: url.platform,
-    recipient_name: body.data.recipientName,
-    message: body.data.message,
-    status: moderation.status,
-    moderation: moderation.record,
-    submitted_ip_hash: ipHash,
-  });
+  const { data: inserted, error: insertError } = await supabaseAdmin
+    .from('posts')
+    .insert({
+      reel_url: url.normalizedUrl,
+      platform: url.platform,
+      recipient_name: body.data.recipientName,
+      message: body.data.message,
+      status: moderation.status,
+      moderation: moderation.record,
+      submitted_ip_hash: ipHash,
+    })
+    .select('id')
+    .single();
 
   if (insertError) {
     // Log the database failure (code only — no message content, no IPs);
     // the caller gets a generic error.
     console.error(`[submit] insert failed: ${insertError.code} ${insertError.message}`);
     return Response.json({ error: 'server_error' }, { status: 500 });
+  }
+
+  // Auto-approved posts get their search embedding AFTER the response is
+  // sent (after() maps to waitUntil on Vercel) — the submitter never waits
+  // on it, and a failure only means the backfill sweep embeds it later.
+  if (moderation.status === 'approved') {
+    const postId = inserted.id;
+    after(() => embedPost(postId));
   }
 
   // 'flagged' is reported as pending review — the submitter learns nothing

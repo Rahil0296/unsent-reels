@@ -27,6 +27,7 @@ import {
   geminiVerdictSchema,
   moderateMessage,
   MODERATION_MODEL,
+  MODERATION_TIMEOUT_MS,
 } from './moderation';
 
 function mockVerdict(verdict: string, categories: string[], confidence: number) {
@@ -202,7 +203,7 @@ describe('moderateMessage — every failure path fails safe to flagged', () => {
     vi.useFakeTimers();
     mocks.generateContent.mockReturnValueOnce(new Promise(() => {})); // never settles
     const pending = moderateMessage({ recipientName: 'Alex', message: 'any message' });
-    await vi.advanceTimersByTimeAsync(10_001);
+    await vi.advanceTimersByTimeAsync(MODERATION_TIMEOUT_MS + 1);
     const outcome = await pending;
     expect(outcome.status).toBe('flagged');
     expect(outcome.record.error).toBe('timeout');

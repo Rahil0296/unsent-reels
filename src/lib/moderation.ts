@@ -35,8 +35,13 @@ import { env } from '@/lib/env';
  */
 export const MODERATION_MODEL = 'gemini-3.5-flash';
 
-/** Hard ceiling on how long we wait for the classifier. Timeout ⇒ flag. */
-const TIMEOUT_MS = 10_000;
+/**
+ * Hard ceiling on how long we wait for the classifier. Timeout ⇒ flag.
+ * 20s (up from the spec's 10s): free-tier cold starts were tripping the
+ * shorter limit and needlessly flagging clean posts into the human queue.
+ * Exported for the timeout unit test.
+ */
+export const MODERATION_TIMEOUT_MS = 20_000;
 
 /** Code-side approval bar: below this confidence a human reviews the post. */
 export const APPROVAL_CONFIDENCE_THRESHOLD = 0.8;
@@ -228,10 +233,10 @@ export async function moderateMessage(input: ModerationInput): Promise<Moderatio
           responseSchema: RESPONSE_SCHEMA,
           // Deterministic classification — same message, same verdict.
           temperature: 0,
-          abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+          abortSignal: AbortSignal.timeout(MODERATION_TIMEOUT_MS),
         },
       }),
-      TIMEOUT_MS,
+      MODERATION_TIMEOUT_MS,
     );
     rawText = response.text;
   } catch (error: unknown) {

@@ -41,6 +41,9 @@ type PostRow = {
   moderation: Json | null;
   preview: Json | null;
   submitted_ip_hash: string | null;
+  // pgvector column (0007). PostgREST serializes vectors as their text
+  // form ("[0.1,0.2,…]") on reads; null = not yet embedded.
+  embedding: string | null;
 };
 
 /** Fields the database fills in itself are optional on insert. */
@@ -55,6 +58,22 @@ type PostInsert = {
   moderation?: Json | null;
   preview?: Json | null;
   submitted_ip_hash?: string | null;
+  // Written as number[] by the embed pipeline; PostgREST casts to vector.
+  embedding?: string | number[] | null;
+};
+
+/**
+ * Row shape returned by the semantic search functions (migration 0007):
+ * the public feed columns plus cosine distance (smaller = closer).
+ */
+export type MatchedPostRow = {
+  id: string;
+  created_at: string;
+  reel_url: string;
+  platform: Platform;
+  recipient_name: string;
+  message: string;
+  distance: number;
 };
 
 /**
@@ -73,7 +92,16 @@ export type Database = {
       };
     };
     Views: { [_ in never]: never };
-    Functions: { [_ in never]: never };
+    Functions: {
+      match_posts: {
+        Args: { query_embedding: number[]; match_count: number };
+        Returns: MatchedPostRow[];
+      };
+      post_echoes: {
+        Args: { source_id: string; match_count: number };
+        Returns: MatchedPostRow[];
+      };
+    };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };
   };

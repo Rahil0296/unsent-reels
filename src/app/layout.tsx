@@ -38,6 +38,16 @@ export default function RootLayout({
           </Link>
         </header>
         <main>{children}</main>
+        <footer className="mx-auto max-w-6xl px-6 py-10 text-center">
+          <a
+            href="https://theunsentproject.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-ink-dim transition-colors hover:text-ember"
+          >
+            Inspired by The Unsent Project
+          </a>
+        </footer>
       </body>
     </html>
   );

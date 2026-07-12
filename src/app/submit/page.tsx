@@ -19,7 +19,7 @@ export default function SubmitPage() {
         you never sent.
       </h1>
       <p className="mt-4 text-ink-dim">
-        Find the reel that says it. Write the words you kept. It stays anonymous — always.
+        Find the reel that says it. Write the words you kept. It stays anonymous. Always.
       </p>
       <SubmitForm />
     </div>

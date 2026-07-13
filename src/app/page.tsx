@@ -1,19 +1,23 @@
+import { headers } from 'next/headers';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { FeedGrid } from '@/components/feed-grid';
 import { SearchInput } from '@/components/search-input';
-import { type Cursor, decodeCursor, getFeedPage } from '@/lib/feed';
+import { getFeedPage, getHybridSearchPage } from '@/lib/feed';
+import { getClientIpFromHeaders, hashIp } from '@/lib/ratelimit';
 import { sanitizeSearchQuery } from '@/lib/search-query';
 
 /**
  * / — the wall. Server Component.
  *
- * Rendering note: this page reads ?q= (recipient-name search), and reading
+ * Rendering note: this page reads ?q= (hybrid search), and reading
  * searchParams makes the route render per request — the fully static ISR
  * home from checkpoint 7 is superseded (tradeoff logged in DECISIONS.md).
  * The un-searched wall still paginates through /wall/[cursor], so older
- * pages keep their 60s ISR cache; search results paginate here via
- * ?q=…&before=… because they are inherently per-query.
+ * pages keep their 60s ISR cache.
+ *
+ * Search results are ONE relevance-ranked page (no cursor): fused lexical +
+ * semantic ranking has no stable sort column to keyset over, and the
+ * PAGE_SIZE best matches are the product anyway.
  */
 
 type HomeSearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -25,25 +29,15 @@ export default async function HomePage({ searchParams }: { searchParams: HomeSea
   // before it reaches the query or the page copy. '' means "no search".
   const query = sanitizeSearchQuery(params.q);
 
-  // ?before= pages through search results only. Like /wall/[cursor], an
-  // undecodable cursor is a 404, not an error.
-  let cursor: Cursor | undefined;
-  if (query !== '' && typeof params.before === 'string') {
-    const decoded = decodeCursor(params.before);
-    if (decoded === null) notFound();
-    cursor = decoded;
+  let page;
+  if (query === '') {
+    page = await getFeedPage();
+  } else {
+    // The IP hash only rate-limits cache-miss embedding calls (quota guard,
+    // not security) — the same salted-hash identity submissions use.
+    const requestHeaders = await headers();
+    page = await getHybridSearchPage(query, hashIp(getClientIpFromHeaders(requestHeaders)));
   }
-
-  const page = await getFeedPage(query === '' ? {} : { cursor, recipient: query });
-
-  // Plain-wall pages hand off to the ISR-cached /wall/[cursor] routes;
-  // search pages stay on / so the q param travels with the cursor.
-  const nextHref =
-    page.nextCursor === null
-      ? null
-      : query === ''
-        ? `/wall/${page.nextCursor}`
-        : `/?q=${encodeURIComponent(query)}&before=${page.nextCursor}`;
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24">
@@ -69,12 +63,7 @@ export default async function HomePage({ searchParams }: { searchParams: HomeSea
       </div>
       <FeedGrid
         page={page}
-        nextHref={nextHref}
-        back={
-          cursor !== undefined
-            ? { href: `/?q=${encodeURIComponent(query)}`, label: '← newest' }
-            : undefined
-        }
+        nextHref={page.nextCursor === null ? null : `/wall/${page.nextCursor}`}
         searchQuery={query === '' ? undefined : query}
       />
     </div>

@@ -1,10 +1,13 @@
 /**
- * feed.ts — public feed queries with keyset pagination.
+ * feed.ts — public feed queries: keyset pagination + hybrid search.
  *
  * What: Fetches pages of approved posts for the wall, newest first, using a
  * cursor (keyset) instead of OFFSET — page N+1 is "everything older than the
  * last post I saw", which stays correct and fast no matter how big the table
- * gets or how many posts land while someone is browsing.
+ * gets or how many posts land while someone is browsing. Search fuses two
+ * legs run in parallel — lexical recipient-name matching (trigram, 0006)
+ * and semantic embedding similarity (pgvector, 0007) — with reciprocal rank
+ * fusion into one relevance-ranked page.
  *
  * Why the anon client: reads go through RLS, so a bug anywhere in feed code
  * cannot leak pending/flagged/rejected posts. The explicit status filter on
@@ -25,11 +28,20 @@
  */
 import 'server-only';
 import { z } from 'zod';
+import { rrfFuse } from '@/lib/search-fusion';
 import { escapeLikePattern } from '@/lib/search-query';
+import { searchPostsSemantic } from '@/lib/semantic-search';
 import { supabasePublic } from '@/lib/supabase/public';
 import type { Database } from '@/lib/supabase/types';
 
 export const PAGE_SIZE = 24;
+
+/**
+ * Rows each search leg contributes to fusion. Deeper than PAGE_SIZE so a
+ * post ranked modestly in BOTH legs can accumulate enough fused score to
+ * make the page even when neither leg alone would surface it.
+ */
+const HYBRID_LEG_SIZE = 50;
 
 type PostRow = Database['public']['Tables']['posts']['Row'];
 
@@ -86,12 +98,10 @@ export interface FeedQuery {
 }
 
 /**
- * Fetch one page of the wall, newest first. Pass no options for the newest
- * page; `recipient` narrows to posts whose recipient_name contains the term
- * (case-insensitive; served by the trigram index from migration 0006).
- * Fetches PAGE_SIZE + 1 rows: the extra row only signals "there is more".
+ * Shared query shape for both getFeedPage and the lexical search leg:
+ * approved posts, newest first, optional recipient filter and keyset cursor.
  */
-export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promise<FeedPage> {
+function feedRowsQuery(recipient: string | undefined, cursor: Cursor | undefined, limit: number) {
   let query = supabasePublic
     .from('posts')
     .select('id, created_at, reel_url, platform, recipient_name, message')
@@ -100,7 +110,7 @@ export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promis
     .eq('status', 'approved')
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
-    .limit(PAGE_SIZE + 1);
+    .limit(limit);
 
   if (recipient !== undefined && recipient !== '') {
     // Wildcards in the term are escaped so it matches literally; the %
@@ -116,7 +126,17 @@ export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promis
     );
   }
 
-  const { data, error } = await query;
+  return query;
+}
+
+/**
+ * Fetch one page of the wall, newest first. Pass no options for the newest
+ * page; `recipient` narrows to posts whose recipient_name contains the term
+ * (case-insensitive; served by the trigram index from migration 0006).
+ * Fetches PAGE_SIZE + 1 rows: the extra row only signals "there is more".
+ */
+export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promise<FeedPage> {
+  const { data, error } = await feedRowsQuery(recipient, cursor, PAGE_SIZE + 1);
   if (error) {
     // Log the code for diagnosis; the page renders Next's error boundary.
     console.error(`[feed] query failed: ${error.code} ${error.message}`);
@@ -129,4 +149,32 @@ export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promis
     posts,
     nextCursor: hasMore ? encodeCursor(posts[posts.length - 1]) : null,
   };
+}
+
+/**
+ * Hybrid search: one relevance-ranked page fusing the lexical and semantic
+ * legs (run in parallel). Fused relevance has no stable sort column, so
+ * hybrid results do not keyset-paginate — nextCursor is always null and the
+ * page holds the PAGE_SIZE best matches.
+ *
+ * Degradation contract: the lexical leg is the backbone — if it fails, the
+ * whole search errors (same as the wall). The semantic leg is best-effort —
+ * null (rate-limited, Gemini down, cache+RPC trouble) quietly means
+ * lexical-only results this request.
+ */
+export async function getHybridSearchPage(term: string, ipHash: string): Promise<FeedPage> {
+  const [lexicalResult, semantic] = await Promise.all([
+    feedRowsQuery(term, undefined, HYBRID_LEG_SIZE),
+    searchPostsSemantic(term, ipHash, HYBRID_LEG_SIZE),
+  ]);
+
+  if (lexicalResult.error) {
+    console.error(
+      `[feed] lexical leg failed: ${lexicalResult.error.code} ${lexicalResult.error.message}`,
+    );
+    throw new Error('feed query failed');
+  }
+
+  const fused = rrfFuse([lexicalResult.data, semantic ?? []], (post) => post.id);
+  return { posts: fused.slice(0, PAGE_SIZE), nextCursor: null };
 }

@@ -4,11 +4,11 @@
  * Masonry via CSS columns (mobile-first: 1 → 2 → 3): cards flow into
  * balanced columns with zero JavaScript, exactly what the design spec asks
  * for. Pagination is a plain link — crawlable, shareable, no client state.
- * The caller builds the hrefs because the same grid serves two URL shapes:
- * /wall/[cursor] for the plain wall, /?q=…&before=… for search results.
+ * The caller builds the hrefs: the plain wall pages through /wall/[cursor];
+ * search results are a single fused-relevance page (nextHref null).
  */
 import Link from 'next/link';
-import type { FeedPage } from '@/lib/feed';
+import { PAGE_SIZE, type FeedPage } from '@/lib/feed';
 import { PostCard } from '@/components/post-card';
 
 interface FeedGridProps {
@@ -72,6 +72,10 @@ export function FeedGrid({ page, nextHref, back, searchQuery }: FeedGridProps) {
           <Link href={nextHref} className="text-ink transition-colors hover:text-ember">
             older →
           </Link>
+        ) : searchQuery !== undefined && page.posts.length >= PAGE_SIZE ? (
+          // A full search page is a top-k cut, not the end of the data —
+          // don't claim "everything" when more distant matches exist.
+          <span className="text-ink-dim italic">the {PAGE_SIZE} closest matches.</span>
         ) : (
           <span className="text-ink-dim italic">that’s everything.</span>
         )}

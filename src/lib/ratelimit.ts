@@ -22,13 +22,8 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
 import { env } from '@/lib/env';
-
-const redis = new Redis({
-  url: env.UPSTASH_REDIS_REST_URL,
-  token: env.UPSTASH_REDIS_REST_TOKEN,
-});
+import { redis } from '@/lib/redis';
 
 /** Submissions: 5 per rolling hour per IP hash (CLAUDE.md §5). */
 const submitLimiter = new Ratelimit({
@@ -54,18 +49,39 @@ const loginLimiter = new Ratelimit({
 });
 
 /**
+ * Semantic search embeddings: 30 per rolling minute per IP hash. This
+ * guards the Gemini embedding quota, not security — only CACHE-MISS
+ * queries are checked (cache hits cost nothing), and hitting the limit
+ * degrades search to lexical-only rather than erroring.
+ */
+const searchLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(30, '1 m'),
+  prefix: 'rl:search',
+  timeout: 2_000,
+});
+
+/**
  * Best-effort client IP. On Vercel, `x-forwarded-for` is set by the platform
  * and its leftmost entry is the real client — it cannot be spoofed there
  * because the proxy overwrites inbound values. In local dev the header may be
  * absent (or client-supplied), so all local traffic shares one bucket.
  */
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for');
+  return getClientIpFromHeaders(request.headers);
+}
+
+/**
+ * Same logic for callers that hold a Headers object instead of a Request —
+ * Server Components get one from next/headers, which has no Request.
+ */
+export function getClientIpFromHeaders(headers: Headers): string {
+  const forwarded = headers.get('x-forwarded-for');
   if (forwarded !== null && forwarded.length > 0) {
     // May be a comma-separated chain; the first hop is the client.
     return forwarded.split(',')[0].trim();
   }
-  return request.headers.get('x-real-ip') ?? 'unknown';
+  return headers.get('x-real-ip') ?? 'unknown';
 }
 
 /**
@@ -114,4 +130,9 @@ export function checkSubmitRateLimit(ipHash: string): Promise<RateLimitDecision>
 /** Admin login limiter (5/15min). Key: salted IP hash. */
 export function checkLoginRateLimit(ipHash: string): Promise<RateLimitDecision> {
   return checkLimit(loginLimiter, ipHash);
+}
+
+/** Search embedding limiter (30/min). Key: salted IP hash. */
+export function checkSearchRateLimit(ipHash: string): Promise<RateLimitDecision> {
+  return checkLimit(searchLimiter, ipHash);
 }

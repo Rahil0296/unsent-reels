@@ -129,3 +129,45 @@ export async function searchPostsSemantic(
     message: row.message,
   }));
 }
+
+/** Echoes shown per post. */
+export const ECHOES_COUNT = 3;
+
+/**
+ * Only neighbors at least this close count as echoes. Search shows the
+ * nearest whatever the distance (ranking is the product there), but an
+ * echo CLAIMS similarity — weak neighbors are dropped, not shown.
+ *
+ * Calibrated live (see DECISIONS.md), and note the scale: post-to-post
+ * distances run far tighter than query-to-post. Measured same-theme
+ * confessions land at 0.06–0.09 cosine distance; unrelated posts at 0.22+.
+ * 0.15 sits in the middle of that gap.
+ */
+export const ECHOES_MAX_DISTANCE = 0.15;
+
+/**
+ * Up to ECHOES_COUNT posts nearest in meaning to an existing post. Echoes
+ * are decoration: every failure degrades to [] (strip simply not rendered),
+ * and a post with no embedding has no echoes by definition (the RPC's
+ * RLS-gated source lookup returns zero rows).
+ */
+export async function getEchoes(postId: string): Promise<FeedPost[]> {
+  const { data, error } = await supabasePublic.rpc('post_echoes', {
+    source_id: postId,
+    match_count: ECHOES_COUNT,
+  });
+  if (error) {
+    console.error(`[semantic-search] post_echoes failed: ${error.code} ${error.message}`);
+    return [];
+  }
+  return data
+    .filter((row) => row.distance <= ECHOES_MAX_DISTANCE)
+    .map((row) => ({
+      id: row.id,
+      created_at: row.created_at,
+      reel_url: row.reel_url,
+      platform: row.platform,
+      recipient_name: row.recipient_name,
+      message: row.message,
+    }));
+}

@@ -12,6 +12,7 @@
  * reel_url comes from the database, where only allowlist-validated,
  * query-stripped https://instagram.com URLs can exist.
  */
+import Link from 'next/link';
 import type { FeedPost } from '@/lib/feed';
 
 /** Minimal Instagram glyph, inherits currentColor. */
@@ -40,7 +41,13 @@ const dateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 
-export function PostCard({ post }: { post: FeedPost }) {
+interface PostCardProps {
+  post: FeedPost;
+  /** False on /post/[id] itself, where the card IS the permalink. */
+  withPermalink?: boolean;
+}
+
+export function PostCard({ post, withPermalink = true }: PostCardProps) {
   return (
     <article className="mb-5 break-inside-avoid border border-edge border-l-2 border-l-instagram/40 bg-night-raised p-6 transition-colors hover:border-l-instagram">
       <p className="font-serif text-sm text-ink-dim italic">to {post.recipient_name},</p>
@@ -58,7 +65,18 @@ export function PostCard({ post }: { post: FeedPost }) {
           <InstagramIcon className="h-3.5 w-3.5" />
           watch the reel
         </a>
-        <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>
+        {withPermalink ? (
+          // The date doubles as the card's permalink — quiet, always there.
+          <Link
+            href={`/post/${post.id}`}
+            className="transition-colors hover:text-ember"
+            aria-label="open this post"
+          >
+            <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>
+          </Link>
+        ) : (
+          <time dateTime={post.created_at}>{dateFormat.format(new Date(post.created_at))}</time>
+        )}
       </footer>
     </article>
   );

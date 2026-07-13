@@ -27,6 +27,7 @@
  *   ever match approved rows.
  */
 import 'server-only';
+import { cache } from 'react';
 import { z } from 'zod';
 import { rrfFuse } from '@/lib/search-fusion';
 import { escapeLikePattern } from '@/lib/search-query';
@@ -150,6 +151,25 @@ export async function getFeedPage({ cursor, recipient }: FeedQuery = {}): Promis
     nextCursor: hasMore ? encodeCursor(posts[posts.length - 1]) : null,
   };
 }
+
+/**
+ * One post by id, via the anon client — RLS makes unapproved ids read as
+ * absent (null ⇒ 404), indistinguishable from ids that never existed.
+ * Wrapped in React cache() so generateMetadata and the page share one
+ * query per request.
+ */
+export const getPost = cache(async (id: string): Promise<FeedPost | null> => {
+  const { data, error } = await supabasePublic
+    .from('posts')
+    .select('id, created_at, reel_url, platform, recipient_name, message')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) {
+    console.error(`[feed] post query failed: ${error.code} ${error.message}`);
+    throw new Error('post query failed');
+  }
+  return data;
+});
 
 /**
  * Hybrid search: one relevance-ranked page fusing the lexical and semantic

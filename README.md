@@ -1,5 +1,6 @@
-# The Unsent Reels (Just wanted to build something I found cool.)
+# The Unsent Reels 
 
+(Just wanted to build something I found cool.)
 A public, anonymous wall of the messages people never sent — each one pinned to the
 Instagram Reel that says it best. Visitors submit a Reel link, who the words were for,
 and the words themselves. Every submission passes through an AI moderation pipeline
